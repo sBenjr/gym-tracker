@@ -5,16 +5,21 @@ import {
   applyDeload,
   applyToRemaining,
   copyProgramme,
+  copySessionPlan,
   formatTarget,
+  fromSpots,
   generateSessions,
   linkWithNext,
+  moveInRotation,
   newBlock,
   newProgramme,
   newSessionPlan,
   nextMonday,
   previewWeeks,
   regenerateSessions,
+  removeFromRotation,
   restSecFor,
+  spotsOf,
   standardDraft,
   unlink,
 } from './programme'
@@ -65,6 +70,35 @@ describe('generateSessions', () => {
     expect(twelve.at(-1)?.blocks[0].rounds).toBe(2)
     expect(twelve[0].blocks[0].rounds).toBe(3)
     expect(generateSessions(programme({ rotation, deloadEnabled: false })).some((s) => s.isDeload)).toBe(false)
+  })
+
+  it('lets sessions take turns in one workout spot: two strength, then A, B and WOD in turn', () => {
+    const rotation = fromSpots([[plan('Strength A')], [plan('Strength B')], [plan('Hyrox A'), plan('Hyrox B'), plan('WOD')]])
+    const p = programme({ rotation })
+    const names = generateSessions(p).map((s) => s.name)
+    expect(names.slice(0, 9)).toEqual(['Strength A', 'Strength B', 'Hyrox A', 'Strength A', 'Strength B', 'Hyrox B', 'Strength A', 'Strength B', 'WOD'])
+    expect(names[11]).toBe('Hyrox A')
+    expect(previewWeeks(p).map((week) => week[2])).toEqual(['Hyrox A', 'Hyrox B', 'WOD'])
+  })
+
+  it('moves a session within its spot, or the whole spot, and keeps spots when one is removed', () => {
+    const [a, b, hA, hB, wod] = ['A', 'B', 'Hyrox A', 'Hyrox B', 'WOD'].map((n) => plan(n))
+    const rotation = fromSpots([[a], [b], [hA, hB, wod]])
+    const names = (r: SessionPlan[]) => spotsOf(r).map((spot) => spot.map((s) => s.name).join('/'))
+    expect(names(moveInRotation(rotation, hB.id, -1))).toEqual(['A', 'B', 'Hyrox B/Hyrox A/WOD'])
+    expect(names(moveInRotation(rotation, hA.id, -1))).toEqual(['A', 'Hyrox A/Hyrox B/WOD', 'B'])
+    expect(names(moveInRotation(rotation, b.id, 1))).toEqual(['A', 'Hyrox A/Hyrox B/WOD', 'B'])
+    expect(names(removeFromRotation(rotation, hA.id))).toEqual(['A', 'B', 'Hyrox B/WOD'])
+    expect(names(removeFromRotation(rotation, b.id))).toEqual(['A', 'Hyrox A/Hyrox B/WOD'])
+  })
+
+  it('copies a session from another plan as its own workout, with new ids', () => {
+    const source = { ...plan('Hyrox B S&C', newBlock(squat)), takesTurns: true }
+    const copy = copySessionPlan(source)
+    expect(copy.id).not.toBe(source.id)
+    expect(copy.takesTurns).toBeUndefined()
+    expect(copy.blocks).toEqual(source.blocks)
+    expect(copy.blocks).not.toBe(source.blocks)
   })
 
   it('returns nothing without sessions in the rotation', () => {

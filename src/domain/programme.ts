@@ -146,14 +146,38 @@ const clonePlanBlocks = (blocks: Block[]): Block[] => structuredClone(blocks)
 export const isDeloadWeek = (programme: Programme, weekNumber: number) =>
   programme.deloadEnabled && programme.lengthWeeks > 1 && weekNumber === programme.lengthWeeks
 
+/** Groups the rotation into workout spots: a session that takes turns joins the spot above. */
+export function spotsOf(rotation: SessionPlan[]): SessionPlan[][] {
+  const spots: SessionPlan[][] = []
+  rotation.forEach((slot, index) => {
+    if (index > 0 && slot.takesTurns) spots[spots.length - 1].push(slot)
+    else spots.push([slot])
+  })
+  return spots
+}
+
+/** Back to a flat rotation, with only the later sessions in each spot marked as taking turns. */
+export function fromSpots(spots: SessionPlan[][]): SessionPlan[] {
+  return spots.flatMap((spot) =>
+    spot.map(({ takesTurns: _, ...slot }, i): SessionPlan => (i > 0 ? { ...slot, takesTurns: true } : slot)),
+  )
+}
+
+/** The session for the nth workout: spots repeat in order, and each spot moves to its next turn every time round. */
+function planAt(spots: SessionPlan[][], n: number): SessionPlan {
+  const spot = spots[n % spots.length]
+  return spot[Math.floor(n / spots.length) % spot.length]
+}
+
 /** Lays the rotation out in order, so it keeps going across the weeks whatever its length. */
 export function generateSessions(programme: Programme): Session[] {
   const { rotation, lengthWeeks, sessionsPerWeek, startDate } = programme
   if (rotation.length === 0) return []
+  const spots = spotsOf(rotation)
   const offsets = DAY_OFFSETS[sessionsPerWeek] ?? DAY_OFFSETS[3]
   const sessions: Session[] = []
   for (let i = 0; i < lengthWeeks * sessionsPerWeek; i++) {
-    const slot = rotation[i % rotation.length]
+    const slot = planAt(spots, i)
     const weekNumber = Math.floor(i / sessionsPerWeek) + 1
     const order = i % sessionsPerWeek
     const isDeload = isDeloadWeek(programme, weekNumber)
@@ -209,15 +233,36 @@ export function copyProgramme(source: Programme, name = `${source.name} (copy)`)
 }
 
 /** The first weeks of the rotation, as a preview while building. */
-export function previewWeeks(programme: Programme, weeks = 2): string[][] {
+export function previewWeeks(programme: Programme): string[][] {
   const { rotation, sessionsPerWeek } = programme
   if (rotation.length === 0) return []
+  const spots = spotsOf(rotation)
+  const weeks = Math.max(2, ...spots.map((spot) => spot.length))
   return Array.from({ length: Math.min(weeks, programme.lengthWeeks) }, (_, week) =>
-    Array.from(
-      { length: sessionsPerWeek },
-      (_, day) => rotation[(week * sessionsPerWeek + day) % rotation.length].name,
-    ),
+    Array.from({ length: sessionsPerWeek }, (_, day) => planAt(spots, week * sessionsPerWeek + day).name),
   )
+}
+
+/** Moves a session within its spot, or the whole spot when it is already at that end. */
+export function moveInRotation(rotation: SessionPlan[], id: string, by: -1 | 1): SessionPlan[] {
+  const spots = spotsOf(rotation)
+  const spotIndex = spots.findIndex((spot) => spot.some((s) => s.id === id))
+  if (spotIndex < 0) return rotation
+  const spot = spots[spotIndex]
+  const index = spot.findIndex((s) => s.id === id)
+  const atEnd = by < 0 ? index === 0 : index === spot.length - 1
+  const next = atEnd ? move(spots, spotIndex, by) : spots.map((s, i) => (i === spotIndex ? move(s, index, by) : s))
+  return fromSpots(next)
+}
+
+/** Takes a session out, keeping the others in their spots. */
+export function removeFromRotation(rotation: SessionPlan[], id: string): SessionPlan[] {
+  return fromSpots(spotsOf(rotation).map((spot) => spot.filter((s) => s.id !== id)).filter((spot) => spot.length > 0))
+}
+
+/** A copy of a session from any plan, ready to add as its own workout. */
+export function copySessionPlan({ takesTurns: _, ...plan }: SessionPlan, name = plan.name): SessionPlan {
+  return { ...structuredClone(plan), id: newId(), name }
 }
 
 export function totalSessions(programme: Programme): number {

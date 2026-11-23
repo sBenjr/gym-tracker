@@ -4,16 +4,19 @@ import { db } from '../db'
 import {
   applyToRemaining,
   copyProgramme,
+  copySessionPlan,
   countExercises,
   formatDate,
+  fromSpots,
   generateSessions,
   MAX_WEEKS,
   MIN_WEEKS,
-  move,
-  newId,
+  moveInRotation,
   newSessionPlan,
   previewWeeks,
   regenerateSessions,
+  removeFromRotation,
+  spotsOf,
   standardDraft,
   totalSessions,
 } from '../domain/programme'
@@ -99,41 +102,110 @@ export function ProgrammesScreen() {
   )
 }
 
+/** Saves a programme. For a running one, the sessions not yet started are re-planned to match. */
+async function saveProgramme(next: Programme) {
+  await db.transaction('rw', db.programmes, db.sessions, async () => {
+    await db.programmes.put(next)
+    if (next.status !== 'active') return
+    const existing = await db.sessions.where('programmeId').equals(next.id).toArray()
+    await db.sessions.where('programmeId').equals(next.id).delete()
+    await db.sessions.bulkAdd(regenerateSessions(next, existing))
+  })
+}
+
+const sessionMeta = (slot: SessionPlan) =>
+  `${labelFor(SESSION_TYPES, slot.type)} · ${countExercises(slot)} ${countExercises(slot) === 1 ? 'exercise' : 'exercises'}`
+
+/** Picks a plan, then one of its sessions. */
+function SessionPicker({ exceptId, onPick, onClose }: { exceptId: string; onPick: (slot: SessionPlan) => void; onClose: () => void }) {
+  const programmes = useLiveQuery(() => db.programmes.toArray(), [])
+  const [from, setFrom] = useState<Programme>()
+  const plans = (programmes ?? [])
+    .filter((p) => p.id !== exceptId && p.rotation.length > 0)
+    .sort((a, b) => a.name.localeCompare(b.name))
+  return (
+    <div className="overlay" role="dialog" aria-label="Add a session from another plan">
+      <header className="header">
+        <button type="button" className="icon-button" aria-label={from ? 'Back to plans' : 'Close'} onClick={() => (from ? setFrom(undefined) : onClose())}>
+          {from ? '‹' : '×'}
+        </button>
+        <h1>{from ? from.name : 'Choose a plan'}</h1>
+      </header>
+      <main>
+        <p className="hint">{from ? 'Tap a session to add a copy of it.' : 'Pick the plan the session is in.'}</p>
+        <ul className="list">
+          {from
+            ? from.rotation.map((slot) => (
+                <li key={slot.id}>
+                  <button type="button" className="list-row" onClick={() => onPick(slot)}>
+                    <span className="row-title">{slot.name}</span>
+                    <span className="row-meta">{sessionMeta(slot)}</span>
+                  </button>
+                </li>
+              ))
+            : plans.map((p) => (
+                <li key={p.id}>
+                  <button type="button" className="list-row" onClick={() => setFrom(p)}>
+                    <span className="row-title">{p.name}</span>
+                    <span className="row-meta">{p.rotation.map((slot) => slot.name).join(', ')}</span>
+                  </button>
+                </li>
+              ))}
+        </ul>
+        {!from && programmes && plans.length === 0 && <p className="empty">No other plans yet.</p>}
+      </main>
+    </div>
+  )
+}
+
 function RotationEditor({ programme, update }: { programme: Programme; update: (changes: Partial<Programme>) => void }) {
   const { rotation } = programme
+  const [picking, setPicking] = useState(false)
+  const spots = spotsOf(rotation)
   const addSession = async () => {
     const slot = newSessionPlan(`Session ${rotation.length + 1}`)
     await update({ rotation: [...rotation, slot] })
     navigate(`/programme/${programme.id}/slot/${slot.id}`)
   }
+  const addCopy = async (source: SessionPlan) => {
+    setPicking(false)
+    await update({ rotation: [...rotation, copySessionPlan(source)] })
+  }
   return (
     <>
       <h2 className="section-title">Sessions in rotation</h2>
-      <p className="hint">These repeat in order across the weeks, so a 4-session rotation carries over a 3-day week.</p>
+      <p className="hint">These repeat in order across the weeks. Sessions that take turns share one workout and swap each time it comes round.</p>
       {rotation.length === 0 && <p className="empty">No sessions yet.</p>}
       <ol className="list">
-        {rotation.map((slot, index) => (
-          <li key={slot.id} className="slot">
-            <a className="list-row" href={`#/programme/${programme.id}/slot/${slot.id}`}>
-              <span className="row-title">{slot.name}</span>
-              <span className="row-meta">
-                {labelFor(SESSION_TYPES, slot.type)} · {countExercises(slot)} {countExercises(slot) === 1 ? 'exercise' : 'exercises'}
-              </span>
-            </a>
-            <div className="slot-actions">
-              <button type="button" className="icon-button" aria-label={`Move ${slot.name} earlier`} disabled={index === 0} onClick={() => update({ rotation: move(rotation, index, -1) })}>
-                ↑
-              </button>
-              <button type="button" className="icon-button" aria-label={`Move ${slot.name} later`} disabled={index === rotation.length - 1} onClick={() => update({ rotation: move(rotation, index, 1) })}>
-                ↓
-              </button>
-            </div>
-          </li>
-        ))}
+        {spots.map((spot, spotIndex) =>
+          spot.map((slot, index) => (
+            <li key={slot.id} className="slot">
+              <a className="list-row" href={`#/programme/${programme.id}/slot/${slot.id}`}>
+                <span className="row-title">{slot.name}</span>
+                <span className="row-meta">
+                  {spot.length > 1 && `Takes turns, ${index + 1} of ${spot.length} · `}
+                  {sessionMeta(slot)}
+                </span>
+              </a>
+              <div className="slot-actions">
+                <button type="button" className="icon-button" aria-label={`Move ${slot.name} earlier`} disabled={spotIndex === 0 && index === 0} onClick={() => update({ rotation: moveInRotation(rotation, slot.id, -1) })}>
+                  ↑
+                </button>
+                <button type="button" className="icon-button" aria-label={`Move ${slot.name} later`} disabled={spotIndex === spots.length - 1 && index === spot.length - 1} onClick={() => update({ rotation: moveInRotation(rotation, slot.id, 1) })}>
+                  ↓
+                </button>
+              </div>
+            </li>
+          )),
+        )}
       </ol>
-      <button type="button" className="button" onClick={addSession}>
-        Add session
+      <button type="button" className="button" onClick={() => setPicking(true)}>
+        Add a session from another plan
       </button>
+      <button type="button" className="button" onClick={addSession}>
+        Add a new session
+      </button>
+      {picking && <SessionPicker exceptId={programme.id} onPick={addCopy} onClose={() => setPicking(false)} />}
     </>
   )
 }
@@ -247,15 +319,7 @@ function ProgrammeOverview({ programme }: { programme: Programme }) {
   const sessions = useLiveQuery(() => db.sessions.where('programmeId').equals(programme.id).toArray(), [programme.id])
   if (!sessions) return null
   const isActive = programme.status === 'active'
-
-  const update = async (changes: Partial<Programme>) => {
-    const next = { ...programme, ...changes }
-    await db.transaction('rw', db.programmes, db.sessions, async () => {
-      await db.programmes.put(next)
-      await db.sessions.where('programmeId').equals(programme.id).delete()
-      await db.sessions.bulkAdd(regenerateSessions(next, sessions))
-    })
-  }
+  const update = (changes: Partial<Programme>) => saveProgramme({ ...programme, ...changes })
 
   const weeks = new Map<number, Session[]>()
   for (const session of [...sessions].sort((a, b) => a.weekNumber - b.weekNumber || a.order - b.order)) {
@@ -267,6 +331,8 @@ function ProgrammeOverview({ programme }: { programme: Programme }) {
       <Header title={programme.name} back="/programmes" />
       <main className="form">
         {isActive && <ProgrammeSettings programme={programme} update={update} />}
+        {isActive && <RotationEditor programme={programme} update={update} />}
+        {isActive && <p className="hint">Changes here re-plan the sessions you have not started. Done ones stay as they are.</p>}
         {[...weeks.entries()].map(([week, list]) => (
           <section key={week}>
             <h2 className="section-title">
@@ -330,22 +396,22 @@ export function SlotScreen({ programmeId, slotId }: { programmeId: string; slotI
   const slot = programme?.rotation.find((s) => s.id === slotId)
   if (!programme || !slot) return null
 
-  const updateSlot = (changes: Partial<EditablePlan>) =>
-    db.programmes.update(programmeId, {
-      rotation: programme.rotation.map((s) => (s.id === slotId ? { ...s, ...changes } : s)),
-    })
+  const index = programme.rotation.indexOf(slot)
+  const above = programme.rotation[index - 1]
+  const save = (rotation: SessionPlan[]) => saveProgramme({ ...programme, rotation })
+  const updateSlot = (changes: Partial<SessionPlan>) =>
+    save(programme.rotation.map((s) => (s.id === slotId ? { ...s, ...changes } : s)))
 
   const removeSlot = async () => {
-    await db.programmes.update(programmeId, { rotation: programme.rotation.filter((s) => s.id !== slotId) })
+    await save(removeFromRotation(programme.rotation, slotId))
     navigate(`/programme/${programmeId}`)
   }
 
   const duplicateSlot = async () => {
-    const copy: SessionPlan = { ...structuredClone(slot), id: newId(), name: `${slot.name} 2` }
-    const index = programme.rotation.indexOf(slot)
-    const rotation = [...programme.rotation]
-    rotation.splice(index + 1, 0, copy)
-    await db.programmes.update(programmeId, { rotation })
+    const copy = copySessionPlan(slot, `${slot.name} 2`)
+    const spots = spotsOf(programme.rotation)
+    spots.splice(spots.findIndex((spot) => spot.includes(slot)) + 1, 0, [copy])
+    await save(fromSpots(spots))
     navigate(`/programme/${programmeId}/slot/${copy.id}`)
   }
 
@@ -353,7 +419,15 @@ export function SlotScreen({ programmeId, slotId }: { programmeId: string; slotI
     <div className="screen">
       <Header title={slot.name} back={`/programme/${programmeId}`} />
       <main className="form">
-        <PlanEditor plan={slot} onChange={updateSlot} />
+        {above && (
+          <Toggle
+            label={`Take turns with ${above.name}`}
+            hint="They share one workout and swap each time it comes round."
+            checked={!!slot.takesTurns}
+            onChange={(takesTurns) => updateSlot({ takesTurns })}
+          />
+        )}
+        <PlanEditor plan={slot} onChange={(changes: Partial<EditablePlan>) => updateSlot(changes)} />
         <button type="button" className="button" onClick={duplicateSlot}>
           Duplicate session
         </button>

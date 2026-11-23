@@ -78,6 +78,8 @@ export interface SessionPlan {
   type: SessionType
   blocks: Block[]
   notes?: string
+  /** Shares the workout spot of the session above, and they swap each time it comes round. */
+  takesTurns?: boolean
 }
 
 export interface Programme {
