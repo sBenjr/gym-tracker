@@ -291,5 +291,22 @@
   {"name":"Thread The Needle","kind":"mobility","equipment":"bodyweight","load":"bodyweight","aliases":[]},
   {"name":"Inchworm","kind":"mobility","equipment":"bodyweight","load":"bodyweight","aliases":[]},
   {"name":"Leg Swings","kind":"mobility","equipment":"bodyweight","load":"bodyweight","aliases":[]},
-  {"name":"Arm Circles","kind":"mobility","equipment":"bodyweight","load":"bodyweight","aliases":[]}
+  {"name":"Arm Circles","kind":"mobility","equipment":"bodyweight","load":"bodyweight","aliases":[]},
+  {"name":"Kettlebell Deadlift","equipment":"kettlebell","category":"lower_compound","load":"weighted","aliases":["KB Deadlift"]},
+  {"name":"Dumbbell Snatch","equipment":"dumbbell","load":"weighted","aliases":["DB Snatch","Alternating Dumbbell Snatch"]},
+  {"name":"Dumbbell Push Press","equipment":"dumbbell","category":"upper_compound","load":"weighted","aliases":["DB Push Press"]},
+  {"name":"Plate Clean and Press","equipment":"other","load":"weighted","aliases":["WP Clean & Press","Weight Plate Clean and Press"]},
+  {"name":"Plate Front Carry","kind":"conditioning","equipment":"other","load":"weighted","measure":"metres","aliases":["WP Front Carry","Weight Plate Front Carry"]},
+  {"name":"Plate Overhead Carry","kind":"conditioning","equipment":"other","load":"weighted","measure":"metres","aliases":["WP Overhead Carry","Weight Plate Overhead Carry"]},
+  {"name":"Devil Press","kind":"conditioning","equipment":"dumbbell","load":"weighted","measure":"reps","aliases":["DB Devil Press","Dumbbell Devil Press"]},
+  {"name":"Nordic Hamstring Curl","equipment":"bodyweight","category":"isolation","load":"bodyweight","aliases":["Nordic Curl","Nordics"]},
+  {"name":"Copenhagen Plank","equipment":"bodyweight","category":"core","load":"bodyweight","measure":"seconds","aliases":["Copenhagen Adduction","Copenhagen Side Plank"]},
+  {"name":"Single-Leg Romanian Deadlift","equipment":"dumbbell","category":"lower_compound","load":"weighted","aliases":["Single-Leg RDL","SL RDL","Single-Leg Straight-Leg Deadlift"]},
+  {"name":"Cable External Rotation","equipment":"cable","category":"isolation","load":"weighted","aliases":["Cable Shoulder External Rotation","Rotator Cuff External Rotation"]},
+  {"name":"Medicine Ball Rotational Throw","equipment":"other","category":"core","load":"weighted","aliases":["Med Ball Rotational Throw","Med Ball Side Throw","Rotational Wall Throw"]},
+  {"name":"Medicine Ball Scoop Toss","equipment":"other","category":"core","load":"weighted","aliases":["Med Ball Scoop Toss","Low To High Med Ball Throw"]},
+  {"name":"Trap Bar Jump","equipment":"barbell","category":"lower_compound","load":"weighted","aliases":["Hex Bar Jump","Trap Bar Jump Squat"]},
+  {"name":"Broad Jump","kind":"conditioning","equipment":"bodyweight","load":"bodyweight","measure":"reps","aliases":["Standing Long Jump","Standing Broad Jump"]},
+  {"name":"Lateral Bound","kind":"conditioning","equipment":"bodyweight","load":"bodyweight","measure":"reps","aliases":["Skater Bound","Skater Jump"]},
+  {"name":"Weighted Bat Swing","kind":"conditioning","equipment":"other","load":"bodyweight","measure":"reps","aliases":["Heavy Bat Swing","Double Bat Shadow Batting","Shadow Batting"]}
 ]

@@ -138,4 +138,55 @@ describe('importStarter', () => {
     expect(block.items[1].target).toMatchObject({ measure: 'seconds', min: 20, max: 40 })
     expect((await db.exercises.get(exerciseId('A Brand New Move')))?.check).toBeTruthy()
   })
+
+  it('keeps sessions that take turns, so a plan can swap sessions week to week', async () => {
+    await ensureLibrary(db, library)
+    const swapping: StarterData = {
+      version: 1,
+      programmes: [
+        {
+          key: 'turns',
+          name: 'Turns',
+          lengthWeeks: 4,
+          sessionsPerWeek: 2,
+          deloadEnabled: false,
+          rotation: [
+            { name: 'Strength', type: 'strength', blocks: [{ rounds: 3, items: [{ exercise: 'Trap Bar Deadlift', max: 5 }] }] },
+            { name: 'Intervals', type: 'hiit', blocks: [{ rounds: 4, items: [{ exercise: 'Treadmill Run', measure: 'seconds', max: 240 }] }] },
+            { name: 'Easy run', type: 'cardio', takesTurns: true, blocks: [{ rounds: 1, items: [{ exercise: 'Running', measure: 'seconds', max: 1800 }] }] },
+          ],
+        },
+      ],
+    }
+    await importStarter(db, swapping)
+    const [saved] = await db.programmes.toArray()
+    expect(saved.rotation.map((s) => !!s.takesTurns)).toEqual([false, false, true])
+  })
+
+  it('turns a stand-in from a plans file loaded early into the library exercise once the app knows it', async () => {
+    const older = library.filter((e) => e.name !== 'Plate Front Carry')
+    await ensureLibrary(db, older)
+    const early: StarterData = {
+      version: 1,
+      programmes: [
+        {
+          key: 'early',
+          name: 'Early',
+          lengthWeeks: 1,
+          sessionsPerWeek: 1,
+          deloadEnabled: false,
+          rotation: [{ name: 'Carries', type: 'hyrox', blocks: [{ rounds: 1, items: [{ exercise: 'Plate Front Carry', measure: 'metres', max: 60 }] }] }],
+        },
+      ],
+    }
+    await importStarter(db, early)
+    await db.exercises.add(newExercise('Plate Carry I Edited', { check: 'Added by an import; check the details.', measure: 'metres' }))
+    expect((await db.exercises.get(exerciseId('Plate Front Carry')))?.measure).toBe('reps')
+
+    await ensureLibrary(db, library)
+    const carry = await db.exercises.get(exerciseId('Plate Front Carry'))
+    expect(carry).toMatchObject({ kind: 'conditioning', measure: 'metres', load: 'weighted' })
+    expect(carry?.check).toBeUndefined()
+    expect((await db.exercises.get(exerciseId('Plate Carry I Edited')))?.check).toBeTruthy()
+  })
 })

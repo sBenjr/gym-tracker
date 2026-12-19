@@ -1,11 +1,25 @@
 import type { GymDb } from '../db'
-import type { Block, BlockKind, Measure, Programme, SessionPlan, SessionType } from '../types'
+import type { Block, BlockKind, Exercise, Measure, Programme, SessionPlan, SessionType } from '../types'
 import { exerciseId, fromSeed, newExercise, normalise, type SeedExercise } from './exercises'
 import { newId } from './programme'
 
+/** Marks an exercise a plans file had to make up because this copy of the app didn't know it yet. */
+export const IMPORT_CHECK = 'Added by an import; check the details.'
+
+/** Still exactly as the import made it, so nothing you chose is lost by replacing it. */
+function isUntouchedStandIn(exercise: Exercise): boolean {
+  const standIn = newExercise(exercise.name)
+  return (
+    exercise.check === IMPORT_CHECK &&
+    (['kind', 'equipment', 'load', 'measure', 'incrementKg', 'restSec'] as const).every((key) => exercise[key] === standIn[key])
+  )
+}
+
 /**
  * Adds any library exercises not there yet, leaving anything already edited alone, and gives
- * existing ones any new search words. An exercise you added yourself that is still a plain
+ * existing ones any new search words. A stand-in made by a plans file, never edited, becomes the
+ * library's own exercise once the library has it, so a carry loaded early is still logged by
+ * distance. An exercise you added yourself that is still a plain
  * kg-and-reps move, and whose name the library knows as a cardio machine or carry (such as
  * "Indoor Row"), takes on that exercise's settings so it's logged by distance and time.
  */
@@ -19,6 +33,10 @@ export async function ensureLibrary(db: GymDb, seed: SeedExercise[]): Promise<nu
     if (missing.length) await db.exercises.bulkAdd(missing)
     for (const exercise of library) {
       const mine = existing.get(exercise.id)
+      if (mine && isUntouchedStandIn(mine)) {
+        await db.exercises.put({ ...exercise, archived: mine.archived, ...(mine.notes ? { notes: mine.notes } : {}) })
+        continue
+      }
       const extra = mine ? exercise.aliases.filter((alias) => !mine.aliases.includes(alias)) : []
       if (mine && extra.length) await db.exercises.update(mine.id, { aliases: [...mine.aliases, ...extra] })
     }
@@ -59,6 +77,8 @@ export interface StarterSession {
   name: string
   type: SessionType
   notes?: string
+  /** Shares the workout spot of the session above, swapping with it each time round. */
+  takesTurns?: boolean
   blocks: StarterBlock[]
 }
 
@@ -99,7 +119,7 @@ export async function importStarter(db: GymDb, data: StarterData): Promise<numbe
     items: block.items.map((item) => {
       const id = exerciseId(item.exercise)
       if (!ids.has(id) && !created.has(id)) {
-        created.set(id, newExercise(item.exercise, { check: 'Added by an import; check the details.' }))
+        created.set(id, newExercise(item.exercise, { check: IMPORT_CHECK }))
       }
       return {
         id: newId(),
@@ -138,6 +158,7 @@ export async function importStarter(db: GymDb, data: StarterData): Promise<numbe
           type: s.type,
           blocks: s.blocks.map(toBlock),
           ...(s.notes ? { notes: s.notes } : {}),
+          ...(s.takesTurns ? { takesTurns: true } : {}),
         }),
       ),
     }),
